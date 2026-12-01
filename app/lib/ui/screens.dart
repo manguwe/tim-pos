@@ -5,8 +5,10 @@ import '../licence/licence.dart';
 import '../reports/report_repository.dart';
 import '../selling/catalog.dart' show CurrencyInfo;
 import '../l10n/strings.dart';
+import '../settings/app_prefs.dart';
 import '../share/whatsapp.dart';
 import 'theme.dart';
+import 'welcome_guide.dart';
 import 'ask_screen.dart';
 import 'about_screen.dart';
 import 'app_settings_screen.dart';
@@ -172,6 +174,15 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   int _tab = 0;
 
+  @override
+  void initState() {
+    super.initState();
+    // First time on this phone: show the short guide once.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !AppPrefs.instance.guideSeen) showWelcomeGuide(context);
+    });
+  }
+
   AppController get c => widget.controller;
 
   Future<void> _open(Widget screen) async {
@@ -182,7 +193,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _startSelling() async {
     final nav = Navigator.of(context);
     final till = await c.openTill();
-    if (till != null) await nav.push(MaterialPageRoute<void>(builder: (_) => TillScreen(cart: till, printing: c.printService(), customers: c.customerRepository(), shifts: c.shiftRepository(), barcodes: c.barcodeRepository())));
+    if (till != null) await nav.push(MaterialPageRoute<void>(builder: (_) => TillScreen(cart: till, printing: c.printService(), customers: c.customerRepository(), shifts: c.shiftRepository(), barcodes: c.barcodeRepository(), drafts: c.draftRepository())));
     await c.recheck();
   }
 
@@ -306,6 +317,7 @@ class _HomeScreenState extends State<HomeScreen> {
     ];
     final moreTiles = <Widget>[
       _HomeTile(icon: Icons.palette_outlined, color: Brand.navy, label: tr('App settings'), hint: tr('Dark mode, text size, font'), onTap: () => _open(const AppSettingsScreen())),
+      _HomeTile(icon: Icons.menu_book_outlined, color: Brand.green, label: tr('How to use TIM-POS'), hint: tr('A one-minute guide'), onTap: () => showWelcomeGuide(context)),
       _HomeTile(icon: Icons.support_agent_outlined, color: Brand.teal, label: tr('Help and contact'), hint: tr('About the developer, WhatsApp, call'), onTap: () => _open(const AboutScreen())),
       if (c.can('rate.edit'))
         _HomeTile(icon: Icons.currency_exchange, color: Brand.navy, label: tr('Currencies'), hint: tr('Rates and converter'), onTap: () => _open(CurrenciesScreen(controller: c))),

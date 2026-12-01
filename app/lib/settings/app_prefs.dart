@@ -26,6 +26,9 @@ class AppPrefs extends ChangeNotifier {
   bool tapFeedback = true;
   bool sendPictures = true;
 
+  /// Whether the first-time guide has been shown on this phone.
+  bool guideSeen = true;
+
   /// 'en', 'sn' (Shona) or 'nd' (Ndebele).
   String language = 'en';
 
@@ -42,9 +45,15 @@ class AppPrefs extends ChangeNotifier {
     tillGrid = (await PhonePrefs.read('till_layout')) != 'list';
     tapFeedback = (await PhonePrefs.read('tap_feedback')) != 'off';
     sendPictures = (await PhonePrefs.read('send_pictures')) != 'off';
+    guideSeen = (await PhonePrefs.read('guide_seen')) == 'yes';
     final lang = await PhonePrefs.read('language');
     language = lang == 'sn' || lang == 'nd' ? lang! : 'en';
     notifyListeners();
+  }
+
+  Future<void> setGuideSeen() async {
+    guideSeen = true;
+    await PhonePrefs.write('guide_seen', 'yes');
   }
 
   Future<void> setThemeMode(ThemeMode m) async {

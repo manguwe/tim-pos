@@ -55,7 +55,7 @@ This starts a throwaway server, then signs in, creates a shop and a plan, issues
 
 ## For shop owners
 
-Owners sign in at `/dashboard/#/owner` (there is a link on the vendor sign-in page). They see only their own shop: Sales (today, yesterday, last 7 days, this month, last month or chosen dates; by branch; profit; day-by-day chart; money in and out by payment method), Best sellers, Stock (value, out of stock, expiring batches), Customers who owe, Cash-ups. The figures are the same ones the phone's report screens show, built from the sales the phones have synced, and each page says when a phone last sent its sales. A new login must choose its own password first.
+Owners sign in at `/dashboard/#/owner` (there is a link on the vendor sign-in page). They see only their own shop: Sales (today, yesterday, last 7 days, this month, last month or chosen dates; by branch; profit; day-by-day chart; money in and out by payment method), Best sellers, Stock (value, out of stock, expiring batches), Customers who owe, Cash-ups. The figures are the same ones the phone's report screens show, built from the sales the phones have synced, and each page says when a phone last sent its sales. A new login must choose its own password first. 
 
 ## Not built yet
 
