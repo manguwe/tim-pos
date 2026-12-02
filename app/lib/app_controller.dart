@@ -32,6 +32,7 @@ import 'licence/licence_guard.dart';
 import 'selling/cart_controller.dart';
 import 'setup/setup_repository.dart';
 import 'selling/catalog.dart';
+import 'selling/drafts.dart';
 import 'selling/selling.dart';
 import 'sync/api_client.dart';
 import 'sync/sync_engine.dart';
@@ -279,6 +280,12 @@ class AppController extends ChangeNotifier {
     final p = licence.payload;
     if (db == null || p == null || !licence.state.canWork) return null;
     return ExpenseRepository(db: db.sql, shopId: p.shopId, deviceId: p.deviceId, userId: currentUser?.id);
+  }
+
+  DraftRepository? draftRepository() {
+    final db = database;
+    if (db == null || !licence.state.canWork) return null;
+    return DraftRepository(db: db.sql);
   }
 
   StockRepository? stockRepository() {

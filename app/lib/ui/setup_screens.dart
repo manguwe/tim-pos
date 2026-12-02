@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../app_controller.dart';
 import '../auth/auth_repository.dart' show AuthError;
 import '../selling/catalog.dart';
+import '../selling/money.dart' show divRound;
 import '../setup/setup_repository.dart';
 import 'barcode_screens.dart';
 import 'department_screens.dart';
@@ -202,6 +203,7 @@ class _ProductEditorScreenState extends State<ProductEditorScreen> {
   final _openQty = TextEditingController();
   final _addQty = TextEditingController();
   final _addCost = TextEditingController();
+  bool _costIsTotal = true;
   List<Map<String, Object?>> _taxes = [];
   List<Map<String, Object?>> _cats = [];
   List<({int minQtyMilli, int priceMinor})> _breaks = [];
@@ -382,17 +384,31 @@ class _ProductEditorScreenState extends State<ProductEditorScreen> {
     }
   }
 
+  /// "You paid USD 20.00 for 12, so one costs USD 1.67."
+  String _costPreview() {
+    final q = parseQty(_addQty.text);
+    final t = _addCost.text.trim().isEmpty ? null : cur.parse(_addCost.text);
+    if (q == null || q <= 0 || t == null) return 'Fill in both to see what one item costs you.';
+    final one = _costIsTotal ? unitCostFromPack(t, q) : t;
+    final all = _costIsTotal ? t : divRound(t * q, 1000);
+    final qs = q % 1000 == 0 ? '${q ~/ 1000}' : (q / 1000).toStringAsFixed(3);
+    return 'You paid ${cur.format(all)} for $qs, so one costs ${cur.format(one)}.';
+  }
+
   Future<void> _receive() async {
     final q = parseQty(_addQty.text);
-    final c = _addCost.text.trim().isEmpty ? null : cur.parse(_addCost.text);
-    if (q == null || q <= 0 || (_addCost.text.trim().isNotEmpty && c == null)) {
-      setState(() => _error = 'Enter the quantity received (and the cost, if you know it).');
+    final typed = _addCost.text.trim().isEmpty ? null : cur.parse(_addCost.text);
+    if (q == null || q <= 0 || (_addCost.text.trim().isNotEmpty && typed == null)) {
+      setState(() => _error = 'Enter how many you bought (and what you paid, if you know it).');
       return;
     }
+    // "Total for all" is divided by the quantity here, so the stock cost is always per single item.
+    final c = typed == null ? null : (_costIsTotal ? unitCostFromPack(typed, q) : typed);
     try {
       await repo.receiveStock(branchId: widget.setup.branchId, productId: widget.productId!, qtyMilli: q, unitCostMinor: c);
       _addQty.clear();
       _addCost.clear();
+      _error = null;
       await _loadExisting();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Stock added')));
     } on SetupError catch (e) {
@@ -580,12 +596,28 @@ class _ProductEditorScreenState extends State<ProductEditorScreen> {
           const SizedBox(height: 4),
           const Text('Enter what you received now. It is added to what you already have.'),
           const SizedBox(height: 12),
-          Row(children: [
-            Expanded(child: TextField(controller: _addQty, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'How many did you get?'))),
-            const SizedBox(width: 12),
-            Expanded(child: TextField(controller: _addCost, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: 'Price paid for 1', helperText: cur.code))),
+          TextField(
+            controller: _addQty,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(labelText: 'How many did you buy?', helperText: 'For example 12 (a case of 12)'),
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 12),
+          Wrap(spacing: 8, children: [
+            ChoiceChip(label: const Text('I know the total I paid'), selected: _costIsTotal, onSelected: (_) => setState(() => _costIsTotal = true)),
+            ChoiceChip(label: const Text('I know the price of one'), selected: !_costIsTotal, onSelected: (_) => setState(() => _costIsTotal = false)),
           ]),
-          TextButton.icon(icon: const Icon(Icons.calculate_outlined), label: const Text('Bought a pack? Work out the price for 1'), onPressed: () => _packHelper(_addCost)),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _addCost,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: _costIsTotal ? 'Total you paid for all of them (${cur.code})' : 'Price you paid for ONE (${cur.code})',
+              helperText: _costIsTotal ? 'The whole amount, for everything you bought' : 'What one item cost you',
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+          Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(_costPreview(), style: const TextStyle(fontWeight: FontWeight.w700, color: Brand.navy))),
           OutlinedButton(onPressed: _receive, child: const Text('Add to my stock')),
         ],
       ]),

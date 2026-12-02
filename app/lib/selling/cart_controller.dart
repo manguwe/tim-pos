@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import 'catalog.dart';
+import 'drafts.dart';
 import 'money.dart';
 import 'selling.dart';
 
@@ -136,6 +137,32 @@ class CartController extends ChangeNotifier {
     payments.clear();
     paidInSaleCurrency = 0;
     error = null;
+    notifyListeners();
+  }
+
+  /// What to save when the sale is put on hold.
+  List<DraftLine> draftLines() => [for (final i in items) DraftLine(productId: i.hit.id, name: i.hit.name, qtyMilli: i.qtyMilli, discountMinor: i.discountMinor)];
+
+  /// Replaces the cart with a parked sale, pricing every line again at today's prices. Lines whose product is gone or has no price are dropped and reported in [error].
+  Future<void> loadDraft(DraftSale d) async {
+    items.clear();
+    payments.clear();
+    paidInSaleCurrency = 0;
+    error = null;
+    _currency = setup.currencies.any((c) => c.code == d.currency) ? d.currency : setup.baseCurrency;
+    final dropped = <String>[];
+    for (final l in d.lines) {
+      final hit = await catalog.byId(l.productId, branchId: setup.branchId, currency: _currency);
+      if (hit == null || !hit.canSell) {
+        dropped.add(l.name);
+        continue;
+      }
+      items.add(CartItem(hit: hit, qtyMilli: l.qtyMilli, discountMinor: l.discountMinor));
+    }
+    customerId = d.customerId;
+    customerName = d.customerName;
+    mode = 'full';
+    if (dropped.isNotEmpty) error = 'Could not bring back: ${dropped.join(', ')}.';
     notifyListeners();
   }
 

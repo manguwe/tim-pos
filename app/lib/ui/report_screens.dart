@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import '../reports/report_repository.dart';
 import '../selling/catalog.dart';
@@ -30,6 +31,7 @@ class _ReportScreenState extends State<ReportScreen> {
   SalesSummary? _summary;
   List<DayRow> _days = [];
   List<ProductRow> _top = [];
+  List<ProductRow> _sold = [];
   String _by = 'revenue';
   List<TakingRow> _takings = [];
   StockValue? _stock;
@@ -81,6 +83,8 @@ class _ReportScreenState extends State<ReportScreen> {
       final s = await repo.salesSummary(r);
       final d = await repo.dailySales(r, _offsetMin);
       final t = await repo.topProducts(r, by: _by);
+      final sold = await repo.topProducts(r, by: 'qty', limit: 100000);
+      sold.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
       final tk = await repo.takings(r);
       final sv = await repo.stockValue();
       final oos = await repo.outOfStock();
@@ -89,7 +93,7 @@ class _ReportScreenState extends State<ReportScreen> {
       final cu = await repo.cashUps(r);
       if (!mounted) return;
       setState(() {
-        _cur = cur; _base = base; _summary = s; _days = d; _top = t; _takings = tk; _stock = sv; _out = oos; _expiring = ex; _recv = rc; _cashUps = cu;
+        _cur = cur; _base = base; _summary = s; _days = d; _top = t; _sold = sold; _takings = tk; _stock = sv; _out = oos; _expiring = ex; _recv = rc; _cashUps = cu;
         _loaded = true; _error = null;
       });
     } catch (e) {
@@ -125,7 +129,7 @@ class _ReportScreenState extends State<ReportScreen> {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 6,
+      length: 7,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Reports'),
@@ -137,7 +141,7 @@ class _ReportScreenState extends State<ReportScreen> {
             ),
           ],
           bottom: TabBar(isScrollable: true, tabs: [
-            Tab(text: tr('Sales')), Tab(text: tr('Best sellers')), Tab(text: tr('Takings')), Tab(text: tr('Stock')), Tab(text: tr('Owed')), Tab(text: tr('Cash-ups')),
+            Tab(text: tr('Sales')), Tab(text: tr('Best sellers')), Tab(text: tr('Items sold')), Tab(text: tr('Takings')), Tab(text: tr('Stock')), Tab(text: tr('Owed')), Tab(text: tr('Cash-ups')),
           ]),
         ),
         body: Column(children: [
@@ -156,7 +160,7 @@ class _ReportScreenState extends State<ReportScreen> {
                 ? const Center(child: CircularProgressIndicator())
                 : _error != null
                     ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error!)))
-                    : TabBarView(children: [_sales(), _best(), _takingsTab(), _stockTab(), _owed(), _cashUpTab()]),
+                    : TabBarView(children: [_sales(), _best(), _soldTab(), _takingsTab(), _stockTab(), _owed(), _cashUpTab()]),
           ),
         ]),
       ),
@@ -225,6 +229,62 @@ class _ReportScreenState extends State<ReportScreen> {
                   );
                 },
               ),
+      ),
+    ]);
+  }
+
+  Future<void> _copySold() async {
+    await Clipboard.setData(ClipboardData(text: soldItemsCsv(_sold)));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Copied. Paste it into Excel, Google Sheets or WhatsApp.'))));
+  }
+
+  /// Every product sold in the period with quantity, selling price, cost and profit: the list to count stock against.
+  Widget _soldTab() {
+    if (_sold.isEmpty) return _empty('Nothing sold in this period.');
+    final noCost = _sold.where((p) => p.costMinor == 0 && p.qtyMilli > 0).length;
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+        child: Row(children: [
+          Expanded(
+            child: OutlinedButton.icon(icon: const Icon(Icons.copy_all), label: Text(tr('Copy for spreadsheet')), onPressed: _copySold),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: FilledButton.icon(
+              icon: const Icon(Icons.chat),
+              label: Text(tr('Send on WhatsApp')),
+              onPressed: () {
+                final t = soldItemsText(shopName: widget.shopName ?? 'My shop', periodLabel: _labels[_preset]!, currency: _base, rows: _sold);
+                openOrCopy(context, whatsappLink(t), t);
+              },
+            ),
+          ),
+        ]),
+      ),
+      if (noCost > 0)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          child: Text('$noCost ${tr('item(s) have no cost set, so their profit is too high. Set the cost on the product.')}', style: const TextStyle(fontSize: 12)),
+        ),
+      Expanded(
+        child: ListView.separated(
+          itemCount: _sold.length,
+          separatorBuilder: (_, __) => const Divider(height: 1),
+          itemBuilder: (_, i) {
+            final p = _sold[i];
+            return ListTile(
+              dense: true,
+              title: Text(p.name),
+              subtitle: Text('${_qty(p.qtyMilli)} ${tr('sold')} x ${_m(averagePriceMinor(p))}  ·  ${tr('cost')} ${_m(p.costMinor)}'),
+              trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Text(_m(p.revenueMinor), style: const TextStyle(fontWeight: FontWeight.w600)),
+                Text('${tr('profit')} ${_m(p.profitMinor)}', style: const TextStyle(fontSize: 11)),
+              ]),
+            );
+          },
+        ),
       ),
     ]);
   }

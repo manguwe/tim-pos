@@ -8,6 +8,7 @@ import '../printing/print_service.dart';
 import '../shifts/shift_repository.dart';
 import '../selling/cart_controller.dart';
 import '../selling/catalog.dart';
+import '../selling/drafts.dart';
 import '../selling/selling.dart' hide Row;
 import 'customer_screens.dart';
 import 'department_screens.dart';
@@ -22,12 +23,13 @@ import 'theme.dart';
 
 /// The till: find products, build the cart, take payment in one or more currencies, and save the sale.
 class TillScreen extends StatefulWidget {
-  const TillScreen({super.key, required this.cart, this.printing, this.customers, this.shifts, this.barcodes});
+  const TillScreen({super.key, required this.cart, this.printing, this.customers, this.shifts, this.barcodes, this.drafts});
   final CartController cart;
   final PrintService? printing;
   final CustomerRepository? customers;
   final ShiftRepository? shifts;
   final BarcodeRepository? barcodes;
+  final DraftRepository? drafts;
   @override
   State<TillScreen> createState() => _TillScreenState();
 }
@@ -39,6 +41,7 @@ class _TillScreenState extends State<TillScreen> {
   bool _grid = true;
   List<Map<String, Object?>> _depts = [];
   String? _dept;
+  int _held = 0;
 
   CartController get c => widget.cart;
 
@@ -51,6 +54,7 @@ class _TillScreenState extends State<TillScreen> {
     super.initState();
     c.addListener(_refresh);
     _loadShift();
+    _countHeld();
     _run('');
     _grid = AppPrefs.instance.tillGrid;
   }
@@ -138,6 +142,73 @@ class _TillScreenState extends State<TillScreen> {
     if (mounted) await _run(_search.text);
   }
 
+  Future<void> _countHeld() async {
+    final d = widget.drafts;
+    if (d == null) return;
+    final n = await d.count();
+    if (mounted) setState(() => _held = n);
+  }
+
+  /// Puts the cart on hold so the next customer can be served. Nothing is sold and no stock moves.
+  Future<void> _hold() async {
+    final d = widget.drafts;
+    if (d == null || c.items.isEmpty) return;
+    await d.save(currency: c.currency, lines: c.draftLines(), totalMinor: c.total, customerId: c.customerId, customerName: c.customerName);
+    c.clear();
+    c.setCustomer(null, null);
+    await _countHeld();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Sale put on hold. Find it under Held sales.'))));
+  }
+
+  Future<void> _showHeld() async {
+    final d = widget.drafts;
+    if (d == null) return;
+    final list = await d.list();
+    if (!mounted) return;
+    final picked = await showModalBottomSheet<DraftSale>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setSheet) {
+        if (list.isEmpty) return Padding(padding: const EdgeInsets.all(32), child: Center(child: Text(tr('No held sales'))));
+        return ListView(shrinkWrap: true, children: [
+          for (final h in List.of(list))
+            ListTile(
+              leading: const Icon(Icons.pause_circle_outline),
+              title: Text(h.customerName ?? '${h.itemCount} ${h.itemCount == 1 ? 'item' : 'items'}'),
+              subtitle: Text('${h.lines.map((l) => l.name).take(3).join(', ')}${h.lines.length > 3 ? '…' : ''}\n${_ago(h.savedAt)}'),
+              isThreeLine: true,
+              trailing: IconButton(
+                tooltip: tr('Delete'),
+                icon: const Icon(Icons.delete_outline),
+                onPressed: () async {
+                  await d.delete(h.id);
+                  setSheet(() => list.remove(h));
+                  await _countHeld();
+                },
+              ),
+              onTap: () => Navigator.of(ctx).pop(h),
+            ),
+        ]);
+      }),
+    );
+    if (picked == null || !mounted) return;
+    // If the cashier is in the middle of a sale, park that one first so nothing is lost.
+    if (c.items.isNotEmpty) await _hold();
+    await c.loadDraft(picked);
+    await d.delete(picked.id);
+    await _countHeld();
+    await _run(_search.text);
+  }
+
+  String _ago(int ms) {
+    final m = DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(ms)).inMinutes;
+    if (m < 1) return tr('just now');
+    if (m < 60) return '$m min';
+    if (m < 1440) return '${m ~/ 60} h';
+    return '${m ~/ 1440} d';
+  }
+
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.of(context).size.width >= 720;
@@ -149,6 +220,14 @@ class _TillScreenState extends State<TillScreen> {
         backgroundColor: Brand.navy,
         foregroundColor: Colors.white,
         actions: [
+          if (widget.drafts != null && c.items.isNotEmpty)
+            IconButton(tooltip: tr('Hold this sale'), icon: const Icon(Icons.pause_circle_filled), onPressed: c.busy ? null : _hold),
+          if (widget.drafts != null)
+            IconButton(
+              tooltip: tr('Held sales'),
+              icon: Badge(isLabelVisible: _held > 0, label: Text('$_held'), child: const Icon(Icons.pending_actions)),
+              onPressed: c.busy ? null : _showHeld,
+            ),
           if (widget.shifts != null)
             IconButton(
               tooltip: 'Shift and cash-up',
