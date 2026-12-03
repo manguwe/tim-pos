@@ -250,6 +250,17 @@ export function listPlans(ctx: Ctx): Obj[] {
   }));
 }
 
+/** What a phone may show a shop owner about the plans they could move to: prices and limits only, no ids of other shops' data. */
+export function publicPlans(ctx: Ctx): Obj {
+  const plans = listPlans(ctx)
+    .sort((a, b) => (a.monthly_fee_minor as number) - (b.monthly_fee_minor as number))
+    .map((p) => ({
+      id: p.id, name: p.name, description: p.description, monthly_fee_minor: p.monthly_fee_minor, one_time_fee_minor: p.one_time_fee_minor,
+      currency: p.currency, max_devices: p.max_devices, max_branches: p.max_branches, max_users: p.max_users, features: p.features,
+    }));
+  return { plans };
+}
+
 /** Edits a plan. Shops already on it get the new features and limits the next time their phones sync. */
 export function updatePlan(ctx: Ctx, user: VendorUser, id: string, body: unknown): Obj {
   const cur = ctx.db.get<Obj & { features: string }>('select * from plans where id = ?', id);
@@ -449,6 +460,20 @@ export function releaseDevice(ctx: Ctx, user: VendorUser, id: string, body: unkn
   ctx.db.run('update activations set released_at = coalesce(released_at, ?), blocked = ? where id = ?', ctx.now(), block ? 1 : 0, id);
   audit(ctx, user.id, 'device.release', a.tenant_id, { device_id: id, blocked: block });
   return { id, released: true, blocked: block };
+}
+
+/** Undoes a release (for example one pressed by mistake). The phone keeps all its data and unlocks at its next connection. */
+export function restoreDevice(ctx: Ctx, user: VendorUser, id: string): Obj {
+  const a = ctx.db.get<{ id: string; tenant_id: string; licence_id: string; released_at: number | null }>(
+    'select id, tenant_id, licence_id, released_at from activations where id = ?', id);
+  if (!a) throw new HttpError(404, 'not_found', 'Device not found');
+  if (a.released_at === null) throw new HttpError(409, 'not_released', 'This phone is not released');
+  const lic = mustLicence(ctx, a.licence_id);
+  const used = ctx.db.get<{ n: number }>('select count(*) as n from activations where licence_id = ? and released_at is null', a.licence_id)?.n ?? 0;
+  if (used >= lic.max_devices) throw new HttpError(409, 'device_limit', `This licence allows ${lic.max_devices} phone(s) and all are in use. Release another first.`);
+  ctx.db.run('update activations set released_at = null, blocked = 0 where id = ?', id);
+  audit(ctx, user.id, 'device.restore', a.tenant_id, { device_id: id });
+  return { id, released: false };
 }
 
 // ---- Releases, overview, audit ----

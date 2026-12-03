@@ -79,7 +79,7 @@ class CatalogRepository {
   /// Departments that have at least one product you can sell, for the chips on the till.
   Future<List<Map<String, Object?>>> departments() => db.query(
         'select c.id, c.name from categories c where c.deleted_at is null and exists '
-        "(select 1 from products p where p.category_id = c.id and p.deleted_at is null and p.is_active = 1) order by c.sort_order, c.name",
+        '(select 1 from products p where p.category_id = c.id and p.deleted_at is null and p.is_active = 1) order by c.sort_order, c.name',
       );
 
   /// A scanned code resolves to one product in a single lookup.

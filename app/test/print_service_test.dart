@@ -111,7 +111,7 @@ void main() {
     await svc.savePrinter(name: 'RPP02N', address: 'AA:BB:CC:00:11:22', paperWidthMm: 58, opensDrawer: false);
     transport.failWith = 'Printer is switched off';
     await expectLater(svc.print(saleId), throwsA(isA<PrinterError>()));
-    expect((await db.query("select status from sales where id = ?", [saleId])).single['status'], 'completed');
+    expect((await db.query('select status from sales where id = ?', [saleId])).single['status'], 'completed');
   });
 
   test('the test page fits the paper', () async {

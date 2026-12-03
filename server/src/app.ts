@@ -55,6 +55,7 @@ route('POST', '/v1/licence/refresh', 'device', (_req, ctx, w) => ok(licensing.re
 route('POST', '/v1/sync/push', 'device', (req, ctx, w) => ok(sync.push(ctx, dev(w), req.body)));
 route('GET', '/v1/sync/pull', 'device', (req, ctx, w) => ok(sync.pull(ctx, dev(w), req.query)));
 route('POST', '/v1/photos', 'device', (req, ctx, w) => photos.put(ctx, dev(w), req.body));
+route('GET', '/v1/plans', 'device', (_req, ctx) => ok(vendor.publicPlans(ctx)));
 route('GET', '/v1/rates', 'device', (_req, ctx) => ok(fx.currentRates(ctx)));
 route('GET', '/v1/ai/status', 'device', (_req, ctx, w) => ai.status(ctx, dev(w).tenant.id));
 route('POST', '/v1/ai/suggest-product', 'device', (req, ctx, w) => ai.suggestProduct(ctx, dev(w), req.body));
@@ -98,6 +99,8 @@ route('POST', '/v1/vendor/licences/:id/rotate-key', 'vendor', (req, ctx, w) =>
 route('GET', '/v1/vendor/tenants/:id/users', 'vendor', (req, ctx) => ok(vendor.shopUsers(ctx, req.params.id as string)));
 route('POST', '/v1/vendor/devices/:id/pin-reset', 'vendor', (req, ctx, w) =>
   ok(vendor.issuePinResetCode(ctx, usr(w), req.params.id as string, req.body)));
+route('POST', '/v1/vendor/devices/:id/restore', 'vendor', (req, ctx, w) =>
+  ok(vendor.restoreDevice(ctx, usr(w), req.params.id as string)));
 route('POST', '/v1/vendor/devices/:id/release', 'vendor', (req, ctx, w) =>
   ok(vendor.releaseDevice(ctx, usr(w), req.params.id as string, req.body)));
 route('POST', '/v1/vendor/releases', 'vendor', (req, ctx, w) => ok(vendor.publishRelease(ctx, usr(w), req.body), 201));

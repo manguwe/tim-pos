@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../app_controller.dart';
 import '../auth/auth_repository.dart' show AuthError;
 import '../selling/catalog.dart';
-import '../selling/money.dart' show divRound;
 import '../setup/setup_repository.dart';
 import 'barcode_screens.dart';
 import 'department_screens.dart';
@@ -203,7 +202,7 @@ class _ProductEditorScreenState extends State<ProductEditorScreen> {
   final _openQty = TextEditingController();
   final _addQty = TextEditingController();
   final _addCost = TextEditingController();
-  bool _costIsTotal = true;
+  bool _bulk = false;
   List<Map<String, Object?>> _taxes = [];
   List<Map<String, Object?>> _cats = [];
   List<({int minQtyMilli, int priceMinor})> _breaks = [];
@@ -273,44 +272,6 @@ class _ProductEditorScreenState extends State<ProductEditorScreen> {
     return cur.minorUnits == 0 ? s : '${s.substring(0, s.length - cur.minorUnits)}.${s.substring(s.length - cur.minorUnits)}';
   }
 
-  /// Pack total and number of items in it, then fills in the cost of one.
-  Future<void> _packHelper(TextEditingController target) async {
-    final total = TextEditingController();
-    final count = TextEditingController();
-    String? err;
-    final result = await showDialog<int>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => AlertDialog(
-          title: const Text('Price for 1 from a pack'),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(controller: total, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: 'What you paid for the whole pack (${cur.code})')),
-            TextField(controller: count, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'How many are in the pack')),
-            if (err != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(err!, style: const TextStyle(color: Brand.coral))),
-          ]),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-            FilledButton(
-              onPressed: () {
-                final t = cur.parse(total.text);
-                final n = parseQty(count.text);
-                if (t == null || n == null || n <= 0) {
-                  setD(() => err = 'Enter the pack price and how many are in it.');
-                  return;
-                }
-                Navigator.pop(ctx, unitCostFromPack(t, n));
-              },
-              child: const Text('Use this'),
-            ),
-          ],
-        ),
-      ),
-    );
-    total.dispose();
-    count.dispose();
-    if (result != null && mounted) setState(() => target.text = _plain(result));
-  }
-
   Future<void> _addBreak() async {
     final qty = TextEditingController();
     final price = TextEditingController();
@@ -354,14 +315,32 @@ class _ProductEditorScreenState extends State<ProductEditorScreen> {
 
   Future<void> _save() async {
     final price = _price.text.trim().isEmpty ? null : cur.parse(_price.text);
-    final cost = _cost.text.trim().isEmpty ? null : cur.parse(_cost.text);
-    if ((_price.text.trim().isNotEmpty && price == null) || (_cost.text.trim().isNotEmpty && cost == null)) {
-      setState(() => _error = 'Check the price and cost: numbers only, up to ${cur.minorUnits} decimals.');
+    if (_price.text.trim().isNotEmpty && price == null) {
+      setState(() => _error = 'Check the selling price: numbers only, up to ${cur.minorUnits} decimals.');
       return;
     }
+    int? cost;
+    int? bulkQty;
+    if (_bulk) {
+      // A case or bulk: the total paid is divided by how many came in it, so the cost kept is always for ONE item.
+      final q = parseQty(_addQty.text);
+      final t = _addCost.text.trim().isEmpty ? null : cur.parse(_addCost.text);
+      if (q == null || q <= 0 || t == null || t < 0) {
+        setState(() => _error = 'Enter how many you bought and the total you paid for all of them.');
+        return;
+      }
+      bulkQty = q;
+      cost = unitCostFromPack(t, q);
+    } else {
+      cost = _cost.text.trim().isEmpty ? null : cur.parse(_cost.text);
+      if (_cost.text.trim().isNotEmpty && cost == null) {
+        setState(() => _error = 'Check the buying price: numbers only, up to ${cur.minorUnits} decimals.');
+        return;
+      }
+    }
     final openQty = _openQty.text.trim().isEmpty ? null : parseQty(_openQty.text);
-    if (_openQty.text.trim().isNotEmpty && openQty == null) {
-      setState(() => _error = 'Check the opening stock quantity.');
+    if (!_bulk && _openQty.text.trim().isNotEmpty && openQty == null) {
+      setState(() => _error = 'Check how many you have now.');
       return;
     }
     setState(() { _busy = true; _error = null; });
@@ -371,7 +350,10 @@ class _ProductEditorScreenState extends State<ProductEditorScreen> {
         taxClassId: _taxId, categoryId: _catId ?? '', trackStock: _track, allowNegativeStock: _allowNeg, isActive: _active,
       ));
       if (_breaksDirty) await repo.saveBreaks(id, _breaks);
-      if (widget.productId == null && openQty != null && openQty > 0) {
+      if (_track && bulkQty != null) {
+        // What was bought goes straight into stock: no second step.
+        await repo.receiveStock(branchId: widget.setup.branchId, productId: id, qtyMilli: bulkQty, unitCostMinor: cost, opening: widget.productId == null);
+      } else if (_track && widget.productId == null && openQty != null && openQty > 0) {
         await repo.receiveStock(branchId: widget.setup.branchId, productId: id, qtyMilli: openQty, unitCostMinor: cost, opening: true);
       }
       if (mounted) Navigator.of(context).pop();
@@ -384,36 +366,30 @@ class _ProductEditorScreenState extends State<ProductEditorScreen> {
     }
   }
 
-  /// "You paid USD 20.00 for 12, so one costs USD 1.67."
-  String _costPreview() {
-    final q = parseQty(_addQty.text);
-    final t = _addCost.text.trim().isEmpty ? null : cur.parse(_addCost.text);
-    if (q == null || q <= 0 || t == null) return 'Fill in both to see what one item costs you.';
-    final one = _costIsTotal ? unitCostFromPack(t, q) : t;
-    final all = _costIsTotal ? t : divRound(t * q, 1000);
-    final qs = q % 1000 == 0 ? '${q ~/ 1000}' : (q / 1000).toStringAsFixed(3);
-    return 'You paid ${cur.format(all)} for $qs, so one costs ${cur.format(one)}.';
-  }
+  String _qs(int q) => q % 1000 == 0 ? '${q ~/ 1000}' : (q / 1000).toStringAsFixed(3);
 
-  Future<void> _receive() async {
-    final q = parseQty(_addQty.text);
-    final typed = _addCost.text.trim().isEmpty ? null : cur.parse(_addCost.text);
-    if (q == null || q <= 0 || (_addCost.text.trim().isNotEmpty && typed == null)) {
-      setState(() => _error = 'Enter how many you bought (and what you paid, if you know it).');
-      return;
+  /// Live lines under the price fields: what one costs, the profit on one, and what will be added to stock.
+  String _summary() {
+    final p = _price.text.trim().isEmpty ? null : cur.parse(_price.text);
+    final lines = <String>[];
+    int? c;
+    if (_bulk) {
+      final q = parseQty(_addQty.text);
+      final t = _addCost.text.trim().isEmpty ? null : cur.parse(_addCost.text);
+      if (q != null && q > 0 && t != null && t >= 0) {
+        c = unitCostFromPack(t, q);
+        lines.add('You paid ${cur.format(t)} for ${_qs(q)}, so 1 costs ${cur.format(c)}.');
+        if (_track) lines.add('Saving adds ${_qs(q)} to your stock.');
+      }
+    } else if (_cost.text.trim().isNotEmpty) {
+      c = cur.parse(_cost.text);
     }
-    // "Total for all" is divided by the quantity here, so the stock cost is always per single item.
-    final c = typed == null ? null : (_costIsTotal ? unitCostFromPack(typed, q) : typed);
-    try {
-      await repo.receiveStock(branchId: widget.setup.branchId, productId: widget.productId!, qtyMilli: q, unitCostMinor: c);
-      _addQty.clear();
-      _addCost.clear();
-      _error = null;
-      await _loadExisting();
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Stock added')));
-    } on SetupError catch (e) {
-      setState(() => _error = e.message);
+    if (c != null && p != null && p > 0) {
+      final profit = p - c;
+      final pct = (profit * 100 / p).round();
+      lines.add(profit >= 0 ? 'Profit on 1: ${cur.format(profit)} ($pct%)' : 'You lose ${cur.format(-profit)} on every 1 sold.');
     }
+    return lines.join('\n');
   }
 
   bool _suggesting = false;
@@ -518,60 +494,98 @@ class _ProductEditorScreenState extends State<ProductEditorScreen> {
             },
           ),
         ]),
-        const SizedBox(height: 16),
-        TextField(controller: _brand, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Brand - optional', hintText: 'For example: Mr Rice', helperText: 'Helps you tell apart the same item from different brands')),
-        const SizedBox(height: 16),
-        TextField(
-          controller: _price,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: InputDecoration(labelText: 'Selling price (${cur.code})', helperText: 'What the customer pays for 1', prefixText: '${cur.code} '),
+        const SizedBox(height: 24),
+        const Text('Prices', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 10),
+        SegmentedButton<bool>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: false, label: Text('One item')),
+            ButtonSegment(value: true, label: Text('A case or bulk')),
+          ],
+          selected: {_bulk},
+          onSelectionChanged: (v) => setState(() => _bulk = v.first),
         ),
-        const SizedBox(height: 16),
-        TextField(
-          controller: _cost,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: InputDecoration(labelText: 'Buying price (${cur.code}) - optional', helperText: 'What you paid for 1. It lets the app show your profit.', prefixText: '${cur.code} '),
-        ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(icon: const Icon(Icons.calculate_outlined), label: const Text('Bought a pack? Work out the price for 1'), onPressed: () => _packHelper(_cost)),
-        ),
-        const SizedBox(height: 8),
-        const Text('Quantity prices', style: TextStyle(fontWeight: FontWeight.w800)),
-        const Text('Sell cheaper when a customer buys more, for example 3 or more at 4.00 each. Your profit is worked out from the price actually charged.', style: TextStyle(color: Colors.black54, fontSize: 12)),
-        for (var i = 0; i < _breaks.length; i++)
-          ListTile(
-            dense: true,
-            contentPadding: EdgeInsets.zero,
-            title: Text('${_breaks[i].minQtyMilli ~/ 1000}${_breaks[i].minQtyMilli % 1000 == 0 ? '' : '.${(_breaks[i].minQtyMilli % 1000).toString().padLeft(3, '0')}'} or more: ${cur.code} ${_plain(_breaks[i].priceMinor)} each'),
-            trailing: IconButton(icon: const Icon(Icons.close), onPressed: () => setState(() { _breaks = [..._breaks]..removeAt(i); _breaksDirty = true; })),
+        const SizedBox(height: 14),
+        if (!_bulk) ...[
+          TextField(
+            controller: _cost,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(labelText: 'Buying price of 1 (${cur.code})', helperText: 'What you paid for one item', prefixText: '${cur.code} '),
           ),
-        if (_breaks.length < 6)
-          Align(alignment: Alignment.centerLeft, child: TextButton.icon(icon: const Icon(Icons.add), label: const Text('Add quantity price'), onPressed: _addBreak)),
-        if (isNew && _track) ...[
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _price,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(labelText: 'Selling price of 1 (${cur.code})', helperText: 'What the customer pays for one item', prefixText: '${cur.code} '),
+          ),
+        ] else ...[
+          Text('Bought a case? Enter how many you bought and what you paid for all of them. The app works out the price of one and adds the stock for you.', style: TextStyle(fontSize: 13, color: Theme.of(context).hintColor)),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _addQty,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(labelText: 'How many did you buy?', helperText: 'For example 12'),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _addCost,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(labelText: 'Total you paid for all of them (${cur.code})', helperText: 'The whole amount, not the price of one', prefixText: '${cur.code} '),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _price,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(labelText: 'Selling price of 1 (${cur.code})', helperText: 'What the customer pays for one item', prefixText: '${cur.code} '),
+          ),
+        ],
+        if (_summary().isNotEmpty)
+          Padding(padding: const EdgeInsets.only(top: 10), child: Text(_summary(), style: const TextStyle(fontWeight: FontWeight.w700, color: Brand.teal))),
+        if (isNew && _track && !_bulk) ...[
+          const SizedBox(height: 14),
           TextField(controller: _openQty, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'How many do you have now? - optional', helperText: 'The stock on your shelf today')),
         ],
-        if (isNew) ...[
-          const SizedBox(height: 16),
-          TextField(
-            controller: _barcode,
-            autocorrect: false,
-            decoration: InputDecoration(
-              labelText: 'Barcode - optional',
-              helperText: 'Scan the code on the item, or leave empty',
-              suffixIcon: IconButton(tooltip: 'Scan', icon: const Icon(Icons.qr_code_scanner), onPressed: () async { final c = await scanOnce(context); if (c != null) setState(() => _barcode.text = c); }),
-            ),
-          ),
-        ],
-        const SizedBox(height: 8),
+        const SizedBox(height: 12),
         ExpansionTile(
           tilePadding: EdgeInsets.zero,
           title: const Text('More options'),
-          subtitle: const Text('Tax, stock counting, product code'),
+          subtitle: const Text('Brand, barcode, quantity prices, tax'),
           children: [
-            TextField(controller: _sku, decoration: const InputDecoration(labelText: 'Your own product code - optional')),
+            TextField(controller: _brand, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Brand - optional', hintText: 'For example: Mr Rice')),
             const SizedBox(height: 12),
+            TextField(
+              controller: _barcode,
+              autocorrect: false,
+              decoration: InputDecoration(
+                labelText: 'Barcode - optional',
+                helperText: 'Scan the code on the item, or leave empty',
+                suffixIcon: IconButton(tooltip: 'Scan', icon: const Icon(Icons.qr_code_scanner), onPressed: () async { final c = await scanOnce(context); if (c != null) setState(() => _barcode.text = c); }),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(controller: _sku, decoration: const InputDecoration(labelText: 'Your own product code - optional')),
+            const SizedBox(height: 16),
+            const Align(alignment: Alignment.centerLeft, child: Text('Quantity prices', style: TextStyle(fontWeight: FontWeight.w800))),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text('Sell cheaper when a customer buys more, for example 3 or more at 4.00 each. Your profit is worked out from the price actually charged.', style: TextStyle(color: Theme.of(context).hintColor, fontSize: 12)),
+            ),
+            for (var i = 0; i < _breaks.length; i++)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: Text('${_breaks[i].minQtyMilli ~/ 1000}${_breaks[i].minQtyMilli % 1000 == 0 ? '' : '.${(_breaks[i].minQtyMilli % 1000).toString().padLeft(3, '0')}'} or more: ${cur.code} ${_plain(_breaks[i].priceMinor)} each'),
+                trailing: IconButton(icon: const Icon(Icons.close), onPressed: () => setState(() { _breaks = [..._breaks]..removeAt(i); _breaksDirty = true; })),
+              ),
+            if (_breaks.length < 6)
+              Align(alignment: Alignment.centerLeft, child: TextButton.icon(icon: const Icon(Icons.add), label: const Text('Add quantity price'), onPressed: _addBreak)),
+            const SizedBox(height: 8),
             DropdownButtonFormField<String?>(
               initialValue: _taxId,
               decoration: const InputDecoration(labelText: 'Tax'),
@@ -581,45 +595,16 @@ class _ProductEditorScreenState extends State<ProductEditorScreen> {
             SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Keep count of this product'), subtitle: const Text('Turn off for things you do not count, like a service.'), value: _track, onChanged: (v) => setState(() => _track = v)),
             if (_track) SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Allow selling when stock is zero'), subtitle: const Text('Off: the app stops a sale when there is none left.'), value: _allowNeg, onChanged: (v) => setState(() => _allowNeg = v)),
             if (!isNew) SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Can be sold'), subtitle: const Text('Turn off to hide it from the till without deleting it.'), value: _active, onChanged: (v) => setState(() => _active = v)),
+            if (!isNew && widget.controller.barcodeRepository() != null) ...[
+              const Divider(height: 32),
+              BarcodeSection(repo: widget.controller.barcodeRepository()!, productId: widget.productId!, printing: widget.controller.printService()),
+            ],
           ],
         ),
         if (_error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_error!, style: const TextStyle(color: Brand.coral))),
         const SizedBox(height: 16),
         FilledButton(onPressed: _busy ? null : _save, child: const Text('Save product')),
-        if (!isNew && widget.controller.barcodeRepository() != null) ...[
-          const Divider(height: 40),
-          BarcodeSection(repo: widget.controller.barcodeRepository()!, productId: widget.productId!, printing: widget.controller.printService()),
-        ],
-        if (!isNew && _track) ...[
-          const Divider(height: 40),
-          Text('New delivery? Add stock', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 4),
-          const Text('Enter what you received now. It is added to what you already have.'),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _addQty,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(labelText: 'How many did you buy?', helperText: 'For example 12 (a case of 12)'),
-            onChanged: (_) => setState(() {}),
-          ),
-          const SizedBox(height: 12),
-          Wrap(spacing: 8, children: [
-            ChoiceChip(label: const Text('I know the total I paid'), selected: _costIsTotal, onSelected: (_) => setState(() => _costIsTotal = true)),
-            ChoiceChip(label: const Text('I know the price of one'), selected: !_costIsTotal, onSelected: (_) => setState(() => _costIsTotal = false)),
-          ]),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _addCost,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(
-              labelText: _costIsTotal ? 'Total you paid for all of them (${cur.code})' : 'Price you paid for ONE (${cur.code})',
-              helperText: _costIsTotal ? 'The whole amount, for everything you bought' : 'What one item cost you',
-            ),
-            onChanged: (_) => setState(() {}),
-          ),
-          Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(_costPreview(), style: const TextStyle(fontWeight: FontWeight.w700, color: Brand.navy))),
-          OutlinedButton(onPressed: _receive, child: const Text('Add to my stock')),
-        ],
+        const SizedBox(height: 96),
       ]),
     );
   }

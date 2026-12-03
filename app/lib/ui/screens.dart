@@ -9,6 +9,8 @@ import '../settings/app_prefs.dart';
 import '../share/whatsapp.dart';
 import 'theme.dart';
 import 'welcome_guide.dart';
+import 'plan_screen.dart';
+import 'terms_screen.dart';
 import 'ask_screen.dart';
 import 'about_screen.dart';
 import 'app_settings_screen.dart';
@@ -101,6 +103,8 @@ class _ActivationScreenState extends State<ActivationScreen> {
                     const SizedBox(height: 16),
                     Text(c.message!, textAlign: TextAlign.center, style: const TextStyle(color: Brand.coral)),
                   ],
+                  const SizedBox(height: 12),
+                  TextButton(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TermsScreen())), child: const Text('Terms and conditions')),
                 ],
               ),
             ),
@@ -317,6 +321,8 @@ class _HomeScreenState extends State<HomeScreen> {
     ];
     final moreTiles = <Widget>[
       _HomeTile(icon: Icons.palette_outlined, color: Brand.navy, label: tr('App settings'), hint: tr('Dark mode, text size, font'), onTap: () => _open(const AppSettingsScreen())),
+      if (c.can('report.view'))
+        _HomeTile(icon: Icons.workspace_premium_outlined, color: Brand.orange, label: tr('My plan'), hint: tr('See your plan or upgrade'), onTap: () => _open(PlanScreen(controller: c))),
       _HomeTile(icon: Icons.menu_book_outlined, color: Brand.green, label: tr('How to use TIM-POS'), hint: tr('A one-minute guide'), onTap: () => showWelcomeGuide(context)),
       _HomeTile(icon: Icons.support_agent_outlined, color: Brand.teal, label: tr('Help and contact'), hint: tr('About the developer, WhatsApp, call'), onTap: () => _open(const AboutScreen())),
       if (c.can('rate.edit'))

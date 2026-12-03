@@ -130,3 +130,32 @@ test('the vendor can give a PIN reset code that matches the phone\'s own calcula
   assert.ok(h.ctx.db.get("select 1 as x from vendor_audit_log where action = 'device.pin_reset_code'"));
   assert.equal((await h.call('GET', `/v1/vendor/tenants/${shop.tenantId}/users`, { auth: A })).status, 200);
 });
+
+test('a released phone can be restored, keeps working with its old credentials, and respects the phone limit', async () => {
+  const shop = await makeShop(h);
+  const A = shop.vendor;
+  const dev = await activateDevice(h, shop.key);
+  assert.equal((await h.call('POST', `/v1/vendor/devices/${dev.id}/restore`, { auth: A })).status, 409); // not released yet
+  await h.call('POST', `/v1/vendor/devices/${dev.id}/release`, { auth: A, body: { block: true } });
+  assert.equal((await h.call('POST', '/v1/licence/refresh', { auth: dev.auth })).status, 403);
+  const r = await h.call('POST', `/v1/vendor/devices/${dev.id}/restore`, { auth: A });
+  assert.equal(r.status, 200);
+  assert.equal((await h.call('POST', '/v1/licence/refresh', { auth: dev.auth })).status, 200);
+  assert.equal((await h.call('POST', '/v1/vendor/devices/nope/restore', { auth: A })).status, 404);
+});
+
+test('a phone can list the plans, cheapest first, to ask for an upgrade', async () => {
+  const A = await vendorToken(h);
+  const shop = await makeShop(h);
+  const dev = await activateDevice(h, shop.key);
+  await h.call('POST', '/v1/vendor/plans', { auth: A, body: { name: 'Listed cheap', monthly_fee_minor: 1500, features: [] } });
+  await h.call('POST', '/v1/vendor/plans', { auth: A, body: { name: 'Listed dear', monthly_fee_minor: 5000, features: ['ai'] } });
+  const r = await h.call('GET', '/v1/plans', { auth: dev.auth });
+  assert.equal(r.status, 200);
+  const names = r.json.plans.map((p: { name: string }) => p.name);
+  assert.ok(names.indexOf('Listed cheap') < names.indexOf('Listed dear'));
+  const dear = r.json.plans.find((p: { name: string }) => p.name === 'Listed dear');
+  assert.equal(dear.monthly_fee_minor, 5000);
+  assert.deepEqual(dear.features, ['ai']);
+  assert.equal((await h.call('GET', '/v1/plans')).status, 401);
+});

@@ -347,7 +347,7 @@ class SetupRepository {
       '(select pp.price_minor from product_prices pp where pp.product_id = p.id and pp.deleted_at is null and pp.tier_id is (select id from price_tiers where is_default = 1 and deleted_at is null) '
       'and pp.currency = (select base_currency from shops where deleted_at is null limit 1) order by pp.effective_from desc, pp.created_at desc limit 1) as price_minor, '
       '(select coalesce(sum(qty_milli), 0) from stock_levels l where l.product_id = p.id) as on_hand_milli, '
-      "(select group_concat(barcode) from product_barcodes b where b.product_id = p.id and b.deleted_at is null) as barcodes "
+      '(select group_concat(barcode) from product_barcodes b where b.product_id = p.id and b.deleted_at is null) as barcodes '
       'from products p where p.deleted_at is null and (p.name like ? or p.sku like ?)${categoryId == null || categoryId.isEmpty ? '' : categoryId == noDepartment ? ' and p.category_id is null' : ' and p.category_id = ?'} order by p.name limit 200',
       [like, like, if (categoryId != null && categoryId.isNotEmpty && categoryId != noDepartment) categoryId],
     );

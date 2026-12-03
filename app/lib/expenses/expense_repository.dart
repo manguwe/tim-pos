@@ -77,7 +77,7 @@ class ExpenseRepository {
       final r = await tx.query('select * from expenses where id = ?', [expenseId]);
       if (r.isEmpty) throw SetupError('not_found', 'That entry was not found.');
       final e = r.first;
-      final already = await tx.query("select 1 as x from expenses where note = ?", ['Correction of $expenseId']);
+      final already = await tx.query('select 1 as x from expenses where note = ?', ['Correction of $expenseId']);
       if (already.isNotEmpty) throw SetupError('already_undone', 'That entry was already corrected.');
       await _insert(tx, 'expenses', {
         'branch_id': e['branch_id'], 'category_id': e['category_id'], 'currency': e['currency'], 'amount_minor': -(e['amount_minor'] as num).toInt(),
@@ -118,7 +118,7 @@ class LowStockRow {
 /// Stock-counted products with [levelMilli] or fewer left in a branch, emptiest first. A level of 0 lists only what is out of stock.
 Future<List<LowStockRow>> lowStock(SqlDb db, String branchId, int levelMilli) async => [
       for (final r in await db.query(
-        "select p.id, p.name, coalesce((select sum(l.qty_milli) from stock_levels l where l.product_id = p.id and l.branch_id = ?), 0) as q "
+        'select p.id, p.name, coalesce((select sum(l.qty_milli) from stock_levels l where l.product_id = p.id and l.branch_id = ?), 0) as q '
         "from products p where p.deleted_at is null and p.is_active = 1 and p.track_stock = 1 and p.kind <> 'variant_parent' and q <= ? "
         'order by q, p.name limit 300',
         [branchId, levelMilli],

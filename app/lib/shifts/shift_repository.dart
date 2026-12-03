@@ -196,15 +196,15 @@ class ShiftRepository {
     Map<String, T> rec<T>(T Function(_Row) f) => {for (final c in cash) c['currency'] as String: f(c)};
     return ShiftReport(
       shiftId: shiftId, status: sh['status'] as String, openedAt: _i(sh['opened_at']), closedAt: sh['closed_at'] == null ? null : _i(sh['closed_at']), user: user,
-      sales: _i((await _get(d, "select count(*) as c from sales s where s.shift_id = ? and not exists (select 1 from sale_voids v where v.sale_id = s.id)", [shiftId]))!['c']),
-      voided: _i((await _get(d, "select count(*) as c from sales s where s.shift_id = ? and exists (select 1 from sale_voids v where v.sale_id = s.id)", [shiftId]))!['c']),
+      sales: _i((await _get(d, 'select count(*) as c from sales s where s.shift_id = ? and not exists (select 1 from sale_voids v where v.sale_id = s.id)', [shiftId]))!['c']),
+      voided: _i((await _get(d, 'select count(*) as c from sales s where s.shift_id = ? and exists (select 1 from sale_voids v where v.sale_id = s.id)', [shiftId]))!['c']),
       sold: {
-        for (final r in await d.query("select s.sale_currency as currency, sum(s.total_minor) as total_minor from sales s where s.shift_id = ? and not exists (select 1 from sale_voids v where v.sale_id = s.id) group by s.sale_currency order by s.sale_currency", [shiftId]))
+        for (final r in await d.query('select s.sale_currency as currency, sum(s.total_minor) as total_minor from sales s where s.shift_id = ? and not exists (select 1 from sale_voids v where v.sale_id = s.id) group by s.sale_currency order by s.sale_currency', [shiftId]))
           r['currency'] as String: _i(r['total_minor']),
       },
       takings: [
         for (final r in await d.query(
-            "select pm.name as method, sp.currency, sum(case when sp.is_change = 1 then -sp.amount_minor else sp.amount_minor end) as amount_minor from sale_payments sp join sales s on s.id = sp.sale_id join payment_methods pm on pm.code = sp.method_code where s.shift_id = ? group by pm.name, sp.currency order by pm.name, sp.currency",
+            'select pm.name as method, sp.currency, sum(case when sp.is_change = 1 then -sp.amount_minor else sp.amount_minor end) as amount_minor from sale_payments sp join sales s on s.id = sp.sale_id join payment_methods pm on pm.code = sp.method_code where s.shift_id = ? group by pm.name, sp.currency order by pm.name, sp.currency',
             [shiftId]))
           Taking(r['method'] as String, r['currency'] as String, _i(r['amount_minor'])),
       ],

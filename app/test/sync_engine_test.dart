@@ -93,7 +93,7 @@ void main() {
     final r = await engine.pull();
     expect(r.pulled, 5);
     expect((await db.query('select qty_milli from stock_levels')).single['qty_milli'], 4000);
-    expect((await db.query("select is_active from products")).single['is_active'], 1);
+    expect((await db.query('select is_active from products')).single['is_active'], 1);
     expect((await db.query('select count(*) c from change_log')).single['c'], 0);
     final st = (await db.query('select last_pull_seq, epoch, applying from sync_state')).single;
     expect(st, {'last_pull_seq': 7, 'epoch': 'e1', 'applying': 0});

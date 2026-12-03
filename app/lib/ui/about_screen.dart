@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'terms_screen.dart';
 import 'theme.dart';
 
 /// Who built TIM-POS and how to reach him. Needs no sign-in rights and works offline (the buttons need a connection or a signal).
@@ -41,6 +42,18 @@ class AboutScreen extends StatelessWidget {
         ),
       );
 
+  Widget _tile(BuildContext context) => Card(
+        margin: const EdgeInsets.only(bottom: 10),
+        child: ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          leading: CircleAvatar(backgroundColor: Brand.navy.withValues(alpha: 0.15), child: const Icon(Icons.gavel_outlined, color: Brand.navy)),
+          title: const Text('Terms and conditions', style: TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: const Text('The rules for using TIM-POS'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TermsScreen())),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Help and contact')),
@@ -76,6 +89,7 @@ class AboutScreen extends StatelessWidget {
           ),
           _row(context, Icons.call_outlined, Brand.navy, 'Call', '+263 774 348 204 (not always available)', 'tel:$callNumber', callNumber),
           _row(context, Icons.sms_outlined, Brand.navy, 'SMS', '+263 774 348 204 (not always available)', 'sms:$callNumber', callNumber),
+          _tile(context),
           const SizedBox(height: 8),
           const Text('When you write, please say your shop name and what you were doing when the problem happened.', style: TextStyle(color: Colors.grey)),
         ]),

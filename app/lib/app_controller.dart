@@ -7,6 +7,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'settings/app_prefs.dart';
 import 'ai/ai_service.dart';
 import 'expenses/expense_repository.dart';
+import 'plans/plans_service.dart';
 import 'rates/rates_service.dart';
 import 'auth/auth_repository.dart';
 import 'barcodes/barcode_repository.dart';
@@ -227,6 +228,12 @@ class AppController extends ChangeNotifier {
   RatesService? ratesService() {
     final db = database;
     return db == null ? null : RatesService(api, db.sql);
+  }
+
+  /// The plans a shop could move to, with the last good copy kept on the phone.
+  PlansService? plansService() {
+    final db = database;
+    return db == null ? null : PlansService(api, db.sql);
   }
 
   /// Set-up and catalogue writes for this phone, or null until the licence and database are ready.
