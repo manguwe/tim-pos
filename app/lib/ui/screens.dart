@@ -10,6 +10,7 @@ import '../share/whatsapp.dart';
 import 'theme.dart';
 import 'welcome_guide.dart';
 import 'plan_screen.dart';
+import 'update_banner.dart';
 import 'terms_screen.dart';
 import 'ask_screen.dart';
 import 'about_screen.dart';
@@ -238,6 +239,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ]),
           ),
         ),
+      UpdateBanner(controller: c),
       if (banner != null) Card(color: Brand.amber.withValues(alpha: 0.18), child: Padding(padding: const EdgeInsets.all(14), child: Text(banner))),
       FutureBuilder<bool>(
         future: c.shopIsSetUp(),

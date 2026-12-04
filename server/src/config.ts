@@ -24,6 +24,8 @@ export interface Config {
   aiModel?: string;
   /** 'deepseek' or 'anthropic'. Chosen by which key is set; DeepSeek wins if both are. */
   aiProvider?: 'deepseek' | 'groq' | 'anthropic';
+  /** Backup keys and providers, tried in order if the first one fails (limit reached, key refused, provider down). */
+  aiExtra?: { provider: 'deepseek' | 'groq' | 'anthropic'; key: string }[];
   /** Most characters of shop facts sent with a question. Small on free plans with tight token limits. */
   aiFactsChars?: number;
   /** Requests per shop per month, for each of the two AI features. */
@@ -64,7 +66,22 @@ function dashboardDir(env: NodeJS.ProcessEnv): string | null {
 }
 
 /** Secrets come from the environment. Outside production, missing ones are created once and kept in the data folder. */
+type AiProviderName = 'deepseek' | 'groq' | 'anthropic';
+
+/** Several keys can be listed in one variable, separated by commas. Order: Groq keys, then DeepSeek, then Claude. The first is used; the rest are backups. */
+function aiKeys(env: NodeJS.ProcessEnv) {
+  const list = (v?: string) => (v ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  const chain: { provider: AiProviderName; key: string }[] = [
+    ...list(env.GROQ_API_KEY).map((key) => ({ provider: 'groq' as const, key })),
+    ...list(env.DEEPSEEK_API_KEY).map((key) => ({ provider: 'deepseek' as const, key })),
+    ...list(env.ANTHROPIC_API_KEY).map((key) => ({ provider: 'anthropic' as const, key })),
+  ];
+  const defaultModel = (p: AiProviderName) => p === 'groq' ? 'qwen/qwen3.8-27b' : p === 'deepseek' ? 'deepseek-flash' : 'claude-haiku-5-5';
+  return { chain, defaultModel };
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const ai = aiKeys(env);
   const isProd = env.NODE_ENV === 'production';
   const dataDir = env.DATA_DIR ?? './data';
   const fromEnv: Partial<Secrets> = {
@@ -103,10 +120,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     maxBodyBytes: 8 * 1024 * 1024,
     log: env.LOG !== '0',
     dashboardDir: dashboardDir(env),
-    aiProvider: env.GROQ_API_KEY ? 'groq' : env.DEEPSEEK_API_KEY ? 'deepseek' : 'anthropic',
-    aiApiKey: env.GROQ_API_KEY || env.DEEPSEEK_API_KEY || env.ANTHROPIC_API_KEY || null,
-    aiModel: env.AI_MODEL || (env.GROQ_API_KEY ? 'qwen/qwen3.8-27b' : env.DEEPSEEK_API_KEY ? 'deepseek-flash' : 'claude-haiku-5-5'),
-    aiFactsChars: Number(env.AI_FACTS_CHARS) || (env.GROQ_API_KEY ? 12_000 : 40_000),
+    aiProvider: ai.chain[0]?.provider ?? 'anthropic',
+    aiApiKey: ai.chain[0]?.key ?? null,
+    aiExtra: ai.chain.slice(1),
+    aiModel: env.AI_MODEL || ai.defaultModel(ai.chain[0]?.provider ?? 'anthropic'),
+    aiFactsChars: Number(env.AI_FACTS_CHARS) || (ai.chain[0]?.provider === 'groq' ? 12_000 : 40_000),
     aiMonthlyLimit: Number(env.AI_MONTHLY_LIMIT ?? 300) || 300,
     telegramBotToken: env.TELEGRAM_BOT_TOKEN || null,
     whatsappToken: env.WHATSAPP_TOKEN || null,

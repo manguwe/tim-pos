@@ -1,7 +1,8 @@
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { activateDevice, boot, makeShop, type Harness } from './helpers.ts';
-import { anthropicProvider, deepseekProvider, groqProvider, parseSuggestion, type AiProvider } from '../src/services/ai.ts';
+import { anthropicProvider, deepseekProvider, groqProvider, parseSuggestion, withFallback, type AiProvider } from '../src/services/ai.ts';
+import { loadConfig } from '../src/config.ts';
 
 let h: Harness;
 const seen: { system: string; text: string; pictures: number }[] = [];
@@ -158,4 +159,28 @@ test('the Groq provider calls Groq with the same format', async () => {
   const f = (async (u: string) => { url = u; return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'x' } }] }) }; }) as unknown as typeof fetch;
   assert.equal(await groqProvider('k', 'm', f).complete({ system: 's', maxTokens: 5, content: [{ type: 'text', text: 't' }] }), 'x');
   assert.equal(url, 'https://api.groq.com/openai/v1/chat/completions');
+});
+
+test('a backup key is used when the first fails, and the working one is kept first', async () => {
+  const calls: string[] = [];
+  const mk = (name: string, fail: () => boolean): AiProvider => ({
+    async complete() { calls.push(name); if (fail()) throw new Error('limit'); return name; },
+  });
+  let firstDown = true;
+  const p = withFallback([mk('one', () => firstDown), mk('two', () => false)]);
+  assert.equal(await p.complete({ system: '', content: [], maxTokens: 1 }), 'two');
+  assert.deepEqual(calls, ['one', 'two']);
+  calls.length = 0;
+  firstDown = false;
+  assert.equal(await p.complete({ system: '', content: [], maxTokens: 1 }), 'two'); // does not go back to a key that just failed
+  assert.deepEqual(calls, ['two']);
+  const allDown = withFallback([mk('a', () => true), mk('b', () => true)]);
+  await assert.rejects(allDown.complete({ system: '', content: [], maxTokens: 1 }));
+});
+
+test('several keys in one setting become one main key and backups', () => {
+  const c = loadConfig({ GROQ_API_KEY: ' g1 , g2 ', DEEPSEEK_API_KEY: 'd1', DATA_DIR: '/tmp/x' } as NodeJS.ProcessEnv);
+  assert.equal(c.aiProvider, 'groq');
+  assert.equal(c.aiApiKey, 'g1');
+  assert.deepEqual(c.aiExtra, [{ provider: 'groq', key: 'g2' }, { provider: 'deepseek', key: 'd1' }]);
 });

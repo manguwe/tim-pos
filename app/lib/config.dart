@@ -9,5 +9,6 @@ const String kServerUrl = String.fromEnvironment('TIMPOS_SERVER_URL', defaultVal
 /// It is public by design. The matching private key never leaves the server.
 const String kLicencePublicKey = String.fromEnvironment('TIMPOS_LICENCE_PUBLIC_KEY', defaultValue: '');
 
-const String kAppVersion = '1.0.0';
-const int kBuildNumber = 1;
+/// The build number rises with every build made by GitHub (set with --dart-define=TIMPOS_BUILD_NUMBER). Phones compare it with the newest release the server knows.
+const int kBuildNumber = int.fromEnvironment('TIMPOS_BUILD_NUMBER', defaultValue: 1);
+const String kAppVersion = String.fromEnvironment('TIMPOS_VERSION', defaultValue: '1.0.0');

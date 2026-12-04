@@ -1,7 +1,7 @@
 import type { Config } from './config.ts';
 import type { Db } from './db.ts';
 import { FailureLimiter } from './limiter.ts';
-import { anthropicProvider, deepseekProvider, groqProvider, type AiProvider } from './services/ai.ts';
+import { anthropicProvider, deepseekProvider, groqProvider, withFallback, type AiProvider } from './services/ai.ts';
 
 export interface Ctx {
   db: Db;
@@ -27,9 +27,18 @@ export function makeCtx(db: Db, config: Config, now: () => number = Date.now): C
     loginPairLimiter: new FailureLimiter(5, 15 * 60_000, now),
     loginIpLimiter: new FailureLimiter(20, 15 * 60_000, now),
     loginEmailLimiter: new FailureLimiter(100, 60 * 60_000, now),
-    ai: !config.aiApiKey ? null
-      : config.aiProvider === 'groq' ? groqProvider(config.aiApiKey, config.aiModel ?? 'qwen/qwen3.8-27b')
-      : config.aiProvider === 'deepseek' ? deepseekProvider(config.aiApiKey, config.aiModel ?? 'deepseek-flash')
-      : anthropicProvider(config.aiApiKey, config.aiModel ?? 'claude-haiku-5-5'),
+    ai: buildAi(config),
   };
+}
+
+/** The first key, then any backups from [Config.aiExtra]. A backup on the same provider uses the same model; another provider uses its own default. */
+function buildAi(config: Config): AiProvider | null {
+  if (!config.aiApiKey) return null;
+  const make = (provider: 'groq' | 'deepseek' | 'anthropic', key: string): AiProvider => {
+    const model = provider === config.aiProvider && config.aiModel ? config.aiModel : undefined;
+    return provider === 'groq' ? groqProvider(key, model ?? 'qwen/qwen3.8-27b')
+      : provider === 'deepseek' ? deepseekProvider(key, model ?? 'deepseek-flash')
+      : anthropicProvider(key, model ?? 'claude-haiku-5-5');
+  };
+  return withFallback([make(config.aiProvider ?? 'anthropic', config.aiApiKey), ...(config.aiExtra ?? []).map((e) => make(e.provider, e.key))]);
 }

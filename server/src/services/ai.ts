@@ -10,6 +10,28 @@ export interface AiProvider {
   complete(o: { system: string; content: Block[]; maxTokens: number }): Promise<string>;
 }
 
+/** Tries each provider in turn. The one that last worked goes first next time, so a key that has run out is not retried on every question. */
+export function withFallback(providers: AiProvider[]): AiProvider {
+  if (providers.length === 1) return providers[0]!;
+  let first = 0;
+  return {
+    async complete(o) {
+      let last: unknown;
+      for (let i = 0; i < providers.length; i++) {
+        const idx = (first + i) % providers.length;
+        try {
+          const out = await providers[idx]!.complete(o);
+          first = idx;
+          return out;
+        } catch (e) {
+          last = e;
+        }
+      }
+      throw last;
+    },
+  };
+}
+
 /** Talks to the Anthropic Messages API. Only the server ever holds the key; phones never see it. */
 export function anthropicProvider(apiKey: string, model: string, fetchFn: typeof fetch = fetch): AiProvider {
   return {

@@ -35,6 +35,17 @@ jobs:
         with: { channel: stable, cache: true }
       - name: Native SQLite for the tests
         run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+      - name: Release key (only when the KEYSTORE secrets exist)
+        env:
+          KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/timpos.jks"
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/timpos.jks" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=${{ secrets.KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=${{ secrets.KEY_ALIAS }}" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=${{ secrets.KEY_PASSWORD }}" >> "$GITHUB_ENV"
+          fi
       - name: Create the Android project and apply our settings
         run: |
           flutter create --org zw.timpos --project-name tim_pos --platforms android ../_shell
@@ -47,6 +58,8 @@ jobs:
         if: ${{ env.TIMPOS_KEY != '' }}
         run: |
           flutter build apk --release \
+            --build-number=${{ github.run_number }} \
+            --dart-define=TIMPOS_BUILD_NUMBER=${{ github.run_number }} \
             --dart-define=TIMPOS_SERVER_URL=${{ secrets.TIMPOS_SERVER_URL }} \
             --dart-define=TIMPOS_LICENCE_PUBLIC_KEY=$TIMPOS_KEY
       - uses: actions/upload-artifact@v4

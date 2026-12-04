@@ -23,6 +23,30 @@ if 'proguard-rules.pro' not in g:
     g = g2
 gradle.write_text(g)
 
+# Release signing. Every update must be signed with the SAME key as the version already on the phone, or Android refuses to
+# install it over the old app. When KEYSTORE_FILE is set (the workflow does this from GitHub secrets) the release uses that key.
+import os
+g = gradle.read_text()
+if os.environ.get('KEYSTORE_FILE') and 'timpos-release' not in g:
+    if kts:
+        block = ('    signingConfigs {\n        create("timpos-release") {\n'
+                 '            storeFile = file(System.getenv("KEYSTORE_FILE"))\n'
+                 '            storePassword = System.getenv("KEYSTORE_PASSWORD")\n'
+                 '            keyAlias = System.getenv("KEY_ALIAS")\n'
+                 '            keyPassword = System.getenv("KEY_PASSWORD")\n        }\n    }\n')
+        g2 = g.replace('signingConfigs.getByName("debug")', 'signingConfigs.getByName("timpos-release")')
+    else:
+        block = ('    signingConfigs {\n        "timpos-release" {\n'
+                 '            storeFile file(System.getenv("KEYSTORE_FILE"))\n'
+                 '            storePassword System.getenv("KEYSTORE_PASSWORD")\n'
+                 '            keyAlias System.getenv("KEY_ALIAS")\n'
+                 '            keyPassword System.getenv("KEY_PASSWORD")\n        }\n    }\n')
+        g2 = g.replace('signingConfigs.debug', 'signingConfigs."timpos-release"')
+    if g2 == g or 'buildTypes' not in g2:
+        sys.exit('could not switch the release build to the release key in ' + str(gradle))
+    g2 = g2.replace('    buildTypes', block + '    buildTypes', 1)
+    gradle.write_text(g2)
+
 m = manifest.read_text()
 if 'android:allowBackup' not in m:
     m = m.replace('<application', '<application\n        android:allowBackup="false"\n        android:fullBackupContent="false"', 1)

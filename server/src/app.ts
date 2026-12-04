@@ -143,8 +143,10 @@ const ownerReady = (w: { owner?: owners.OwnerUser }) => {
   if (own(w).must_change_password) throw new HttpError(403, 'password_change_required', 'Choose your own password first');
   return own(w).tenant_id;
 };
-route('GET', '/v1/owner/digest', 'owner', (_r, ctx, w) => ok({ settings: digest.getSettings(ctx, ownerReady(w)), available: digest.available(ctx) }));
-route('PUT', '/v1/owner/digest', 'owner', (req, ctx, w) => ok({ settings: digest.saveSettings(ctx, ownerReady(w), req.body), available: digest.available(ctx) }));
+route('GET', '/v1/owner/digest', 'owner', (_r, ctx, w) => ok({ settings: digest.publicSettings(ctx, ownerReady(w)), available: digest.available(ctx) }));
+route('PUT', '/v1/owner/digest', 'owner', (req, ctx, w) => { digest.saveSettings(ctx, ownerReady(w), req.body); return ok({ settings: digest.publicSettings(ctx, ownerReady(w)), available: digest.available(ctx) }); });
+route('POST', '/v1/owner/digest/verify', 'owner', async (_r, ctx, w) => { await digest.sendVerifyCode(ctx, ownerReady(w)); return ok({ sent: true }); });
+route('POST', '/v1/owner/digest/confirm', 'owner', (req, ctx, w) => { digest.confirmCode(ctx, ownerReady(w), req.body); return ok({ confirmed: true }); });
 route('POST', '/v1/owner/digest/test', 'owner', async (_r, ctx, w) => { await digest.sendTest(ctx, ownerReady(w)); return ok({ sent: true }); });
 route('GET', '/v1/owner/ai/status', 'owner', (_r, ctx, w) => ai.status(ctx, ownerReady(w)));
 route('POST', '/v1/owner/ai/ask', 'owner', (req, ctx, w) => ai.ask(ctx, ownerReady(w), true, req.body));

@@ -8,6 +8,7 @@ import 'settings/app_prefs.dart';
 import 'ai/ai_service.dart';
 import 'expenses/expense_repository.dart';
 import 'plans/plans_service.dart';
+import 'update/update_service.dart';
 import 'rates/rates_service.dart';
 import 'auth/auth_repository.dart';
 import 'barcodes/barcode_repository.dart';
@@ -229,6 +230,9 @@ class AppController extends ChangeNotifier {
     final db = database;
     return db == null ? null : RatesService(api, db.sql);
   }
+
+  /// Asks the server whether a newer build of the app is ready.
+  UpdateService? updateService() => phase == AppPhase.ready ? UpdateService(api) : null;
 
   /// The plans a shop could move to, with the last good copy kept on the phone.
   PlansService? plansService() {

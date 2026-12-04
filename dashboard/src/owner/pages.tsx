@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ApiError } from '../api.ts';
 import { fmtDate, fmtTime, money, qty, relative } from '../format.ts';
 import { Link } from '../router.tsx';
-import { Button, Empty, ErrorBox, Field, Loading, Page, errorText, useAsync, useToast } from '../ui.tsx';
+import { Badge, Button, Empty, ErrorBox, Field, Loading, Page, errorText, useAsync, useToast } from '../ui.tsx';
 import { PERIODS, localIso, offsetMinutes, rangeFor, type PeriodId, type Range } from './period.ts';
 import {
   ownerApi, ownerPhoto, setOwnerSession, type CatalogueRow, type DepartmentRow, type CashUpRow, type DayRow, type ExpiringBatch, type Meta, type OutOfStock, type OwnerSession, type ProductRow,
@@ -445,51 +445,97 @@ export function Ask() {
   );
 }
 
-interface DigestSettings { channel: 'whatsapp' | 'telegram'; recipient: string; frequency: 'off' | 'daily' | 'weekly'; send_hour: number; weekday: number; utc_offset_min: number; last_error: string }
-interface DigestInfo { settings: DigestSettings; available: { whatsapp: boolean; telegram: boolean } }
+interface DigestSettings { channel: 'whatsapp' | 'telegram'; recipient: string; frequency: 'off' | 'daily' | 'weekly'; send_hour: number; weekday: number; utc_offset_min: number; last_error: string; last_sent_key: string; verified: boolean }
+interface DigestInfo { settings: DigestSettings; available: { whatsapp: boolean; telegram: boolean; whatsapp_missing: string[] } }
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 export function ReportMessages() {
   const info = useAsync(() => ownerApi<DigestInfo>('GET', '/digest'), []);
   const toast = useToast();
   const [f, setF] = useState<DigestSettings | null>(null);
+  const [saved, setSaved] = useState<{ channel: string; recipient: string } | null>(null);
+  const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
-  useEffect(() => { if (info.data && !f) setF(info.data.settings); }, [info.data, f]);
+  useEffect(() => { if (info.data && !f) { setF(info.data.settings); setSaved({ channel: info.data.settings.channel, recipient: info.data.settings.recipient }); } }, [info.data, f]);
   const a = info.data?.available;
-  async function save(): Promise<boolean> {
-    if (!f) return false;
+  const channelReady = !!a && (f?.channel === 'whatsapp' ? a.whatsapp : a.telegram);
+  const edited = !!f && !!saved && (f.channel !== saved.channel || f.recipient.replace(/[\s-]/g, '') !== saved.recipient);
+
+  async function run(fn: () => Promise<void>, done?: string) {
     setBusy(true); setErr(null);
-    try {
-      await ownerApi('PUT', '/digest', { channel: f.channel, recipient: f.recipient, frequency: f.frequency, send_hour: f.send_hour, weekday: f.weekday, utc_offset_min: -new Date().getTimezoneOffset() });
-      return true;
-    } catch (e) { setErr(e); return false; } finally { setBusy(false); }
+    try { await fn(); if (done) toast(done); } catch (e) { setErr(e); } finally { setBusy(false); }
   }
+  async function save() {
+    if (!f) return;
+    await ownerApi('PUT', '/digest', { channel: f.channel, recipient: f.recipient, frequency: f.frequency, send_hour: f.send_hour, weekday: f.weekday, utc_offset_min: -new Date().getTimezoneOffset() });
+    const fresh = await ownerApi<DigestInfo>('GET', '/digest');
+    setF(fresh.settings); setSaved({ channel: fresh.settings.channel, recipient: fresh.settings.recipient });
+  }
+
   return (
     <Page title="Report messages">
       {info.error && <ErrorBox error={info.error} retry={info.reload} />}
       {!f && !info.error && <Loading />}
       {f && (
-        <div className="card stack">
-          <p className="muted">Get a short sales and profit report on your phone, daily or once a week. It is sent from the server, so it arrives even when the shop phone is off.</p>
-          <Field label="How often">{(id) => (
-            <select id={id} value={f.frequency} onChange={(e) => setF({ ...f, frequency: e.target.value as DigestSettings['frequency'] })}>
-              <option value="off">Never</option><option value="daily">Every day</option><option value="weekly">Once a week</option>
-            </select>)}</Field>
-          {f.frequency === 'weekly' && <Field label="Day">{(id) => <select id={id} value={f.weekday} onChange={(e) => setF({ ...f, weekday: Number(e.target.value) })}>{DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select>}</Field>}
-          <Field label="Send at">{(id) => <select id={id} value={f.send_hour} onChange={(e) => setF({ ...f, send_hour: Number(e.target.value) })}>{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{String(h).padStart(2, '0')}:00</option>)}</select>}</Field>
-          <Field label="Send with">{(id) => (
-            <select id={id} value={f.channel} onChange={(e) => setF({ ...f, channel: e.target.value as DigestSettings['channel'] })}>
-              <option value="whatsapp">WhatsApp{a && !a.whatsapp ? ' (not set up on this server yet)' : ''}</option>
-              <option value="telegram">Telegram{a && !a.telegram ? ' (not set up on this server yet)' : ''}</option>
-            </select>)}</Field>
-          <Field label={f.channel === 'whatsapp' ? 'WhatsApp number, with country code' : 'Telegram chat id'} hint={f.channel === 'whatsapp' ? 'For example +263771234567' : 'Message the shop bot, then your supplier can give you this number.'}>{(id) => <input id={id} value={f.recipient} onChange={(e) => setF({ ...f, recipient: e.target.value })} />}</Field>
-          {f.last_error && <p className="alert alert-bad">The last message failed: {f.last_error}</p>}
-          {err != null && <ErrorBox error={err} />}
-          <div className="row gap">
-            <Button kind="primary" disabled={busy} onClick={async () => { if (await save()) { toast('Saved.'); info.reload(); } }}>Save</Button>
-            <Button disabled={busy} onClick={async () => { if (!(await save())) return; setBusy(true); try { await ownerApi('POST', '/digest/test', {}); toast('A test report was sent.'); } catch (e) { setErr(e); } finally { setBusy(false); } }}>Send a test now</Button>
+        <div className="stack">
+          <p className="muted">A short report arrives on your phone by itself, daily or once a week: sales, profit, best sellers, who sold and how customers paid. It comes from the server, so it arrives even when the shop phone is off. Sales made while a phone had no signal are included once that phone has connected.</p>
+
+          {a && !channelReady && (
+            <div className="alert alert-warn">
+              <span>{f.channel === 'whatsapp' ? 'WhatsApp' : 'Telegram'} sending is not switched on for this system yet. Ask your supplier to finish the set-up.{f.channel === 'whatsapp' && a.whatsapp_missing.length > 0 && <span className="muted small"> Missing: {a.whatsapp_missing.join(', ')}.</span>}</span>
+            </div>
+          )}
+
+          <div className="card stack">
+            <h2 style={{ margin: 0 }}>1. Where should it go?</h2>
+            <Field label="Send with">{(id) => (
+              <select id={id} value={f.channel} onChange={(e) => setF({ ...f, channel: e.target.value as DigestSettings['channel'] })}>
+                <option value="whatsapp">WhatsApp</option>
+                <option value="telegram">Telegram</option>
+              </select>)}</Field>
+            <Field label={f.channel === 'whatsapp' ? 'Your WhatsApp number, with country code' : 'Telegram chat id'} hint={f.channel === 'whatsapp' ? 'For example +263771234567' : 'Message the shop bot, then your supplier can give you this number.'}>{(id) => <input id={id} value={f.recipient} onChange={(e) => setF({ ...f, recipient: e.target.value })} />}</Field>
           </div>
+
+          <div className="card stack">
+            <div className="row gap" style={{ justifyContent: 'space-between' }}>
+              <h2 style={{ margin: 0 }}>2. Confirm it is yours</h2>
+              {f.verified && !edited ? <Badge tone="good">Confirmed</Badge> : <Badge tone="warn">Not confirmed</Badge>}
+            </div>
+            {f.verified && !edited ? (
+              <p className="muted">Reports will go to {f.recipient}. If you change the number you will confirm again.</p>
+            ) : (
+              <>
+                <p className="muted">We send a 6-digit code to your {f.channel === 'whatsapp' ? 'WhatsApp' : 'Telegram'}. Type it here. Reports are never sent to a number that is not confirmed.</p>
+                <div className="row gap">
+                  <Button disabled={busy || !f.recipient.trim() || !channelReady} onClick={() => void run(async () => { await save(); await ownerApi('POST', '/digest/verify', {}); }, 'Code sent. Check your phone.')}>Send me a code</Button>
+                </div>
+                <Field label="Code from the message">{(id) => <input id={id} inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />}</Field>
+                <div className="row gap">
+                  <Button kind="primary" disabled={busy || code.length !== 6 || edited} onClick={() => void run(async () => { await ownerApi('POST', '/digest/confirm', { code }); setCode(''); const fresh = await ownerApi<DigestInfo>('GET', '/digest'); setF(fresh.settings); }, 'Number confirmed.')}>Confirm</Button>
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="card stack">
+            <h2 style={{ margin: 0 }}>3. When?</h2>
+            <Field label="How often">{(id) => (
+              <select id={id} value={f.frequency} onChange={(e) => setF({ ...f, frequency: e.target.value as DigestSettings['frequency'] })}>
+                <option value="off">Never</option><option value="daily">Every day</option><option value="weekly">Once a week</option>
+              </select>)}</Field>
+            {f.frequency === 'weekly' && <Field label="Day">{(id) => <select id={id} value={f.weekday} onChange={(e) => setF({ ...f, weekday: Number(e.target.value) })}>{DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select>}</Field>}
+            <Field label="Send at">{(id) => <select id={id} value={f.send_hour} onChange={(e) => setF({ ...f, send_hour: Number(e.target.value) })}>{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{String(h).padStart(2, '0')}:00</option>)}</select>}</Field>
+            {f.last_sent_key && <p className="muted small">Last report sent for {f.last_sent_key}.</p>}
+            {f.last_error && <p className="alert alert-bad">The last message failed: {f.last_error}</p>}
+            {err != null && <ErrorBox error={err} />}
+            <div className="row gap">
+              <Button kind="primary" disabled={busy} onClick={() => void run(async () => { await save(); info.reload(); }, 'Saved.')}>Save</Button>
+              <Button disabled={busy || !f.verified || edited || !channelReady} onClick={() => void run(async () => { await save(); await ownerApi('POST', '/digest/test', {}); }, 'A test report was sent.')}>Send a test now</Button>
+            </div>
+          </div>
+
+          <p className="muted small">These are automatic messages. Replies are not read, so ask your supplier on the shop's usual support number instead.</p>
         </div>
       )}
     </Page>

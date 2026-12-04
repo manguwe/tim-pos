@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createHandler } from './app.ts';
 import { loadConfig } from './config.ts';
@@ -6,6 +7,10 @@ import { openDb } from './db.ts';
 import { startBackups } from './backup.ts';
 import { startDigests } from './services/digest.ts';
 import { startRateRefresh } from './services/fx.ts';
+
+// Settings and keys can live in a file called .env next to package.json, so they stay after the window closes.
+// Values already set in the environment win over the file.
+if (existsSync('.env')) process.loadEnvFile('.env');
 
 const config = loadConfig();
 const db = openDb(config.dbPath);

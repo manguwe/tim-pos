@@ -29,3 +29,16 @@ Team AI is a plan feature called `ai`. In the vendor dashboard, tick "Team AI" o
 
 ## Privacy note for your shops
 Questions, photos and the text summary go to the AI company (DeepSeek, whose servers are in China, or Anthropic) to be answered. Tell shop owners this in your terms.
+
+## Keeping keys permanently, and using more than one
+
+Create a file named `.env` in the `server` folder (next to `package.json`). Copy `.env.example` to start. Put your keys in it:
+
+```
+GROQ_API_KEY=gsk_first_key,gsk_second_key
+DEEPSEEK_API_KEY=sk-optional-backup
+```
+
+The server reads it every time it starts, so you do not set anything in PowerShell. `.env` is ignored by git, so it is never uploaded. Do not share it.
+
+Keys separated by commas are tried in order: Groq keys first, then DeepSeek, then Claude. If one fails (limit reached, key refused, provider down), the next one answers. The key that last worked is tried first next time.
